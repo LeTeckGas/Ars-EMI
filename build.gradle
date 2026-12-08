@@ -1,0 +1,103 @@
+plugins {
+    id 'java-library'
+    id 'idea'
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+
+version = mod_version
+group = mod_group_id
+
+sourceSets {
+    // Dev-only screenshot harness. Not part of the released jar.
+    devtest {
+        java.srcDir 'src/devtest/java'
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+    }
+}
+
+base {
+    archivesName = "${mod_id}-${minecraft_version}"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    maven { url = 'https://maven.terraformersmc.com/releases/' } // EMI
+    maven { url = 'https://maven.parchmentmc.org' }
+}
+
+neoForge {
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    runs {
+        // The Ars mods are loaded from run/mods (not committed, see README).
+        client {
+            client()
+            gameDirectory = project.file('run')
+        }
+        // Dev only: starts a client, opens/creates a flat test world, screenshots every Ars EMI category, then quits.
+        screenshotTest {
+            client()
+            gameDirectory = project.file('run')
+            sourceSet = sourceSets.devtest
+            systemProperty 'arsemi.screenshotTest', 'true'
+            systemProperty 'arsemi.screenshotFilter', project.findProperty('screenshotFilter') ?: ''
+            programArguments.addAll '--width', '1600', '--height', '1000'
+        }
+        configureEach {
+            logLevel = org.slf4j.event.Level.INFO
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+            sourceSet(sourceSets.devtest)
+        }
+    }
+}
+
+dependencies {
+    compileOnly "dev.emi:emi-neoforge:${emi_version}:api"
+    runtimeOnly "dev.emi:emi-neoforge:${emi_version}"
+    devtestCompileOnly "dev.emi:emi-neoforge:${emi_version}"
+
+    // Ars Nouveau and its addons publish no usable maven artifacts for these versions, so the
+    // jars are read from libs/ (not committed, see README). Compile time only.
+    compileOnly fileTree(dir: 'libs', include: '*.jar')
+}
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version_range  : minecraft_version_range,
+            neo_version_range        : neo_version_range,
+            emi_version_range        : emi_version_range,
+            ars_nouveau_version_range: ars_nouveau_version_range,
+            mod_id                   : mod_id,
+            mod_name                 : mod_name,
+            mod_license              : mod_license,
+            mod_version              : mod_version,
+            mod_authors              : mod_authors,
+            mod_description          : mod_description
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('jar') {
+    from(rootProject.file('LICENSE'), rootProject.file('THIRD_PARTY_NOTICES.md'))
+}
